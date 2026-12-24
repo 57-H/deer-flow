@@ -210,6 +210,7 @@ def render_delegation_ledger(entries: list[DelegationEntry], *, max_chars: int =
         "## Work already delegated",
         "Newest entries first. In-progress work is already delegated. Completed means execution ended, not task acceptance. Retain useful work and address remaining gaps within the current budget.",
     ]
+    header_count = len(lines)
     omitted = 0
     for index, entry in enumerate(reversed(entries)):
         line = _render_entry_line(entry)
@@ -221,7 +222,7 @@ def render_delegation_ledger(entries: list[DelegationEntry], *, max_chars: int =
 
     if omitted:
         omitted_line = f"- ... {omitted} older delegation entries omitted from this model view because of context budget"
-        while len(lines) > 1 and not _fits_budget(lines, omitted_line, max_chars):
+        while len(lines) > header_count and not _fits_budget(lines, omitted_line, max_chars):
             lines.pop()
             omitted += 1
             omitted_line = f"- ... {omitted} older delegation entries omitted from this model view because of context budget"
@@ -231,4 +232,6 @@ def render_delegation_ledger(entries: list[DelegationEntry], *, max_chars: int =
     rendered = "\n".join(lines)
     if len(rendered) <= max_chars:
         return rendered
-    return rendered[: max(0, max_chars - 4)] + "\n..."
+    if max_chars <= 4:
+        return rendered[: max(0, max_chars)]
+    return rendered[: max_chars - 4] + "\n..."

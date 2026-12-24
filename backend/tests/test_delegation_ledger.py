@@ -1,5 +1,6 @@
 """Tests for the durable subagent delegation ledger."""
 
+import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
 from deerflow.agents.middlewares.delegation_ledger import extract_delegations, render_delegation_ledger
@@ -491,6 +492,46 @@ class TestRenderDelegationLedger:
         assert "task 10" in out
         assert "task 0" not in out
         assert "omitted from this model view" in out
+
+    def test_tight_budget_does_not_pop_header_or_overcount_omitted_entries(self):
+        entries = [
+            _entry("call_0", "completed", description="first task"),
+            _entry("call_1", "completed", description="second task"),
+        ]
+
+        # Larger than the two-line header (211 chars), smaller than header + omission notice (~301 chars).
+        out = render_delegation_ledger(entries, max_chars=260)
+
+        assert len(out) <= 260
+        assert "## Work already delegated" in out
+        assert "Completed means execution ended, not task acceptance." in out
+        assert "3 older delegation entries omitted" not in out
+
+        # Even below the two-line header length, never pop the guidance line into a fabricated omission count.
+        shorter = render_delegation_ledger(entries, max_chars=150)
+
+        assert len(shorter) <= 150
+        assert "Newest entries first." in shorter
+        assert "older delegation entries omitted" not in shorter
+
+    def test_popping_rendered_entries_for_omission_notice_reports_exact_count(self):
+        entries = [
+            _entry("call_0", "completed", description="older task"),
+            _entry("call_1", "completed", description="newer task"),
+        ]
+
+        # Fits header + one entry, but once the second entry overflows, the rendered entry must be popped to fit the omission notice.
+        out = render_delegation_ledger(entries, max_chars=350)
+
+        assert len(out) <= 350
+        assert "Completed means execution ended, not task acceptance." in out
+        assert "- ... 2 older delegation entries omitted from this model view because of context budget" in out
+
+    @pytest.mark.parametrize("max_chars", [-1, 0, 1, 3, 4])
+    def test_tiny_budget_never_exceeds_max_chars(self, max_chars):
+        out = render_delegation_ledger([_entry("call_0", "completed", description="task")], max_chars=max_chars)
+
+        assert len(out) <= max(0, max_chars)
 
 
 def _verdict(*, resolved=("r1",), failed=(), unknown=(), no_claims=False):
